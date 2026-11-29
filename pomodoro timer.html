@@ -1,0 +1,1274 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Focus Flow - Synced Pomodoro Timer</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Chart.js for Analytics -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        work: {
+                            light: '#34D399',
+                            DEFAULT: '#10B981',
+                            dark: '#059669'
+                        },
+                        sbreak: {
+                            light: '#06B6D4',
+                            DEFAULT: '#0891B2',
+                            dark: '#0E7490'
+                        },
+                        lbreak: {
+                            light: '#6366F1',
+                            DEFAULT: '#4F46E5',
+                            dark: '#4338CA'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            transition: background-image 0.5s ease-in-out;
+        }
+        .bg-overlay {
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-attachment: fixed;
+        }
+        /* Crisp smoked glass panel with no blur */
+        .glass-panel {
+            background: linear-gradient(135deg, rgba(15, 23, 42, 0.78) 0%, rgba(3, 7, 18, 0.85) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.45);
+        }
+        .glass-card {
+            background: rgba(15, 23, 42, 0.65);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+        }
+        circle {
+            transition: stroke-dashoffset 0.5s ease-in-out, stroke 0.3s ease;
+        }
+    </style>
+</head>
+<body id="app-body" class="bg-gray-950 text-gray-100 min-h-screen flex flex-col justify-between relative overflow-x-hidden bg-overlay">
+    <!-- Dark tint layer to darken background image clearly without blurring it -->
+    <div id="bg-backdrop" class="fixed inset-0 bg-black/45 z-0 transition-opacity duration-500 pointer-events-none"></div>
+
+    <div class="relative z-10 flex flex-col justify-between min-h-screen">
+    <!-- Header -->
+    <header class="w-full max-w-4xl mx-auto px-4 py-5 flex justify-between items-center">
+        <div class="flex items-center gap-2.5">
+            <div class="p-2 bg-emerald-500 rounded-xl text-white shadow-lg shadow-emerald-500/30">
+                <i data-lucide="timer" class="w-6 h-6"></i>
+            </div>
+            <h1 class="text-xl font-bold tracking-tight text-white drop-shadow">Focus Flow</h1>
+        </div>
+
+        <!-- Right Header Items: Daily Cumulative Time Badge & Buttons -->
+        <div class="flex items-center gap-3">
+            <!-- 🏆 Daily Focus Time Display -->
+            <div id="daily-focus-badge" class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl glass-card text-emerald-400 font-mono font-semibold text-sm shadow-sm" title="Today's Cumulative Focus Time">
+                <span>🏆</span>
+                <span id="daily-focus-time">00:00:00</span>
+            </div>
+
+            <button id="bg-btn" class="p-2.5 rounded-xl glass-card text-white hover:bg-white/10 transition" title="Change Background">
+                <i data-lucide="image" class="w-5 h-5"></i>
+            </button>
+            <button id="analytics-btn" class="p-2.5 rounded-xl glass-card text-white hover:bg-white/10 transition" title="Analytics & Trends">
+                <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+            </button>
+            <button id="settings-btn" class="p-2.5 rounded-xl glass-card text-white hover:bg-white/10 transition" title="Settings">
+                <i data-lucide="settings" class="w-5 h-5"></i>
+            </button>
+            <div class="flex items-center gap-2">
+                <span id="cloudSyncStatus" class="hidden sm:inline text-[11px] text-gray-400" aria-live="polite">Local only</span>
+                <button id="cloudConnectBtn" class="p-2.5 rounded-xl glass-card hover:bg-white/10 text-slate-300 hover:text-white transition-all flex items-center gap-1.5 text-sm font-medium" title="Connect or sync Focus Flow">
+                    <i data-lucide="cloud" class="w-4 h-4 text-emerald-400"></i>
+                    <span class="hidden sm:inline" id="cloudConnectText">Connect</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="w-full max-w-xl mx-auto px-4 flex-grow flex flex-col justify-center items-center gap-6 py-4">
+
+        <!-- Mode Switcher Tabs -->
+        <div class="flex glass-panel p-1.5 rounded-2xl w-full max-w-md">
+            <button id="mode-work" class="flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-xl transition-all duration-200 bg-emerald-500 text-white shadow-lg shadow-emerald-500/30">
+                Focus
+            </button>
+            <button id="mode-short" class="flex-1 py-2.5 text-xs sm:text-sm font-medium rounded-xl transition-all duration-200 text-gray-300 hover:text-white">
+                Short Break
+            </button>
+            <button id="mode-long" class="flex-1 py-2.5 text-xs sm:text-sm font-medium rounded-xl transition-all duration-200 text-gray-300 hover:text-white">
+                Long Break
+            </button>
+        </div>
+
+        <!-- Cycle Badge -->
+        <div id="cycle-badge" class="px-4 py-1.5 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 glass-card">
+            Cycle: Session 1 of 4
+        </div>
+
+        <!-- Circular Timer -->
+        <div class="relative w-72 h-72 sm:w-80 sm:h-80 flex items-center justify-center">
+            <svg class="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
+                <circle cx="50" cy="50" r="44" stroke-width="5" class="stroke-white/10" fill="transparent" />
+                <circle id="progress-ring" cx="50" cy="50" r="44" stroke-width="5" class="stroke-emerald-500" stroke-dasharray="276.46" stroke-dashoffset="0" stroke-linecap="round" fill="transparent" />
+            </svg>
+            <div class="absolute flex flex-col items-center justify-center text-center">
+                <span id="timer-display" class="text-5xl sm:text-6xl font-bold tracking-tighter font-mono drop-shadow-lg text-white">25:00</span>
+                <span id="active-task-display" class="text-xs sm:text-sm text-gray-300 mt-2.5 max-w-[220px] truncate glass-card px-3.5 py-1 rounded-full">
+                    Select a task
+                </span>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="flex items-center gap-4">
+            <button id="reset-btn" class="p-4 rounded-2xl glass-card text-white hover:bg-white/10 transition active:scale-95 shadow-lg" title="Reset">
+                <i data-lucide="rotate-ccw" class="w-6 h-6"></i>
+            </button>
+            <button id="start-btn" class="px-10 py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-600 text-white font-bold text-lg shadow-lg shadow-emerald-500/30 transition-all duration-200 active:scale-95 flex items-center gap-2">
+                <i data-lucide="play" class="w-6 h-6 fill-current"></i>
+                <span>START</span>
+            </button>
+            <button id="skip-btn" class="p-4 rounded-2xl glass-card text-white hover:bg-white/10 transition active:scale-95 shadow-lg" title="Skip">
+                <i data-lucide="skip-forward" class="w-6 h-6"></i>
+            </button>
+        </div>
+
+        <!-- Task Management -->
+        <div class="w-full glass-panel p-5 rounded-3xl mt-2">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-base font-semibold flex items-center gap-2 text-white">
+                    <i data-lucide="check-square" class="w-5 h-5 text-emerald-400"></i> Tasks
+                </h2>
+                <span id="completed-count" class="text-xs font-medium px-2.5 py-1 rounded-full bg-white/10 text-gray-300 border border-white/5">
+                    Done: 0
+                </span>
+            </div>
+
+            <!-- Add Task Form -->
+            <form id="task-form" class="flex gap-2 mb-4">
+                <input type="text" id="task-input" placeholder="Add a new task..." required class="flex-grow px-4 py-2.5 rounded-xl border border-white/10 bg-black/40 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm">
+                <input type="number" id="task-est" value="1" min="1" max="20" class="w-16 px-2 py-2.5 rounded-xl border border-white/10 bg-black/40 text-white text-center text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" title="Estimated Pomodoros">
+                <button type="submit" class="p-2.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl transition active:scale-95 shadow-md shadow-emerald-500/20">
+                    <i data-lucide="plus" class="w-5 h-5"></i>
+                </button>
+            </form>
+
+            <!-- Task List -->
+            <ul id="task-list" class="space-y-2 max-h-48 overflow-y-auto pr-1">
+                <!-- Dynamically populated -->
+            </ul>
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="w-full max-w-4xl mx-auto px-4 py-4 text-center text-xs text-gray-400">
+        Focus Flow &copy; Pomodoro Productivity Timer
+    </footer>
+    </div>
+
+    <!-- Modal: Background Selection & Custom Upload -->
+    <div id="bg-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-200">
+        <div class="bg-gray-900 border border-white/15 rounded-3xl p-6 w-11/12 max-w-lg shadow-2xl text-white">
+            <div class="flex justify-between items-center mb-5">
+                <h3 class="text-lg font-bold flex items-center gap-2">
+                    <i data-lucide="image" class="w-5 h-5 text-emerald-400"></i> Wallpaper Presets
+                </h3>
+                <button id="close-bg" class="p-1 rounded-lg hover:bg-white/10 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- Wallpaper Grid -->
+            <div class="grid grid-cols-2 gap-3 mb-4">
+                <!-- Upload Option Button in Grid -->
+                <label for="custom-bg-input" class="group relative h-28 rounded-2xl border-2 border-dashed border-emerald-500/50 hover:border-emerald-400 bg-emerald-500/10 flex flex-col items-center justify-center cursor-pointer transition p-2 text-center">
+                    <i data-lucide="upload-cloud" class="w-7 h-7 text-emerald-400 group-hover:scale-110 transition-transform mb-1"></i>
+                    <span class="text-xs font-semibold text-emerald-300">Upload Photo</span>
+                    <span class="text-[10px] text-gray-400">Custom Image</span>
+                    <input type="file" id="custom-bg-input" accept="image/*" class="hidden">
+                </label>
+
+                <!-- Preset 1: Dark Mint Gradient -->
+                <button onclick="selectBackground('preset-gradient')" class="relative h-28 rounded-2xl overflow-hidden border-2 border-transparent hover:border-emerald-400 transition bg-gradient-to-br from-emerald-950 via-gray-950 to-black p-3 text-left flex items-end">
+                    <span class="text-xs font-semibold text-white drop-shadow">Deep Mint</span>
+                </button>
+
+                <!-- Preset 2: Forest Nature -->
+                <button onclick="selectBackground('https://images.unsplash.com/photo-1511497584788-8767611136f6?auto=format&fit=crop&w=1200&q=80')" class="relative h-28 rounded-2xl overflow-hidden border-2 border-transparent hover:border-emerald-400 transition bg-cover bg-center p-3 text-left flex items-end" style="background-image: url('https://images.unsplash.com/photo-1511497584788-8767611136f6?auto=format&fit=crop&w=400&q=80')">
+                    <span class="text-xs font-semibold text-white drop-shadow">Misty Forest</span>
+                </button>
+
+                <!-- Preset 3: Cozy Starry Night -->
+                <button onclick="selectBackground('https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1200&q=80')" class="relative h-28 rounded-2xl overflow-hidden border-2 border-transparent hover:border-emerald-400 transition bg-cover bg-center p-3 text-left flex items-end" style="background-image: url('https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=400&q=80')">
+                    <span class="text-xs font-semibold text-white drop-shadow">Starry Night</span>
+                </button>
+
+                <!-- Preset 4: Ocean Breeze -->
+                <button onclick="selectBackground('https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1200&q=80')" class="relative h-28 rounded-2xl overflow-hidden border-2 border-transparent hover:border-emerald-400 transition bg-cover bg-center p-3 text-left flex items-end" style="background-image: url('https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=400&q=80')">
+                    <span class="text-xs font-semibold text-white drop-shadow">Calm Ocean</span>
+                </button>
+            </div>
+
+            <!-- Remove Wallpaper Option -->
+            <button onclick="selectBackground('none')" class="w-full py-2.5 bg-white/5 hover:bg-white/10 rounded-xl text-xs font-medium text-gray-300 transition border border-white/5">
+                Reset to Default Theme
+            </button>
+        </div>
+    </div>
+
+    <!-- Modal: Settings -->
+    <div id="settings-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-200">
+        <div class="bg-gray-900 border border-white/15 rounded-3xl p-6 w-11/12 max-w-md shadow-2xl text-white max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center mb-5">
+                <h3 class="text-lg font-bold flex items-center gap-2">
+                    <i data-lucide="sliders" class="w-5 h-5 text-emerald-400"></i> Timer Settings
+                </h3>
+                <button id="close-settings" class="p-1 rounded-lg hover:bg-white/10 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-gray-400 mb-2 uppercase">Time (Minutes)</label>
+                    <div class="grid grid-cols-3 gap-3">
+                        <div>
+                            <span class="text-xs text-gray-300">Focus</span>
+                            <input type="number" id="input-work" value="25" min="1" max="120" class="w-full mt-1 p-2 rounded-xl border border-white/10 bg-black/40 text-center font-bold text-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                        </div>
+                        <div>
+                            <span class="text-xs text-gray-300">Short Break</span>
+                            <input type="number" id="input-short" value="5" min="1" max="60" class="w-full mt-1 p-2 rounded-xl border border-white/10 bg-black/40 text-center font-bold text-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                        </div>
+                        <div>
+                            <span class="text-xs text-gray-300">Long Break</span>
+                            <input type="number" id="input-long" value="15" min="1" max="60" class="w-full mt-1 p-2 rounded-xl border border-white/10 bg-black/40 text-center font-bold text-white focus:ring-2 focus:ring-emerald-500 outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Custom Flow & Automation Settings -->
+                <div class="border-t border-white/10 pt-4 space-y-3">
+                    <label class="block text-xs font-semibold text-gray-400 uppercase">Workflow & Sequence</label>
+                    
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-medium">Focus Sessions before Long Break</span>
+                        <input type="number" id="input-long-interval" value="4" min="1" max="10" class="w-16 p-1.5 rounded-xl border border-white/10 bg-black/40 text-center font-bold text-white focus:ring-2 focus:ring-emerald-500 outline-none text-sm">
+                    </div>
+
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <span class="text-sm font-medium block">Auto-Start Breaks</span>
+                            <span class="text-[11px] text-gray-400">Automatically begin break timer when focus finishes</span>
+                        </div>
+                        <input type="checkbox" id="toggle-autostart-break" checked class="w-4 h-4 accent-emerald-500">
+                    </div>
+
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <span class="text-sm font-medium block">Auto-Start Focus</span>
+                            <span class="text-[11px] text-gray-400">Automatically begin focus timer when break finishes</span>
+                        </div>
+                        <input type="checkbox" id="toggle-autostart-focus" checked class="w-4 h-4 accent-emerald-500">
+                    </div>
+                </div>
+
+                <div class="border-t border-white/10 pt-4 space-y-3">
+                    <label class="block text-xs font-semibold text-gray-400 uppercase">Notifications & Audio</label>
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-medium">Sound Notification</span>
+                        <input type="checkbox" id="toggle-sound" checked class="w-4 h-4 accent-emerald-500">
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-sm font-medium">Desktop Notification</span>
+                        <button id="req-notify-btn" class="text-xs text-emerald-400 font-semibold hover:underline">Enable</button>
+                    </div>
+                </div>
+            </div>
+
+            <button id="save-settings" class="w-full mt-6 py-3 bg-emerald-500 hover:bg-emerald-600 text-white font-bold rounded-xl transition shadow-lg shadow-emerald-500/20">
+                Save Changes
+            </button>
+        </div>
+    </div>
+
+    <!-- Modal: Analytics / Trend Charts -->
+    <div id="analytics-modal" class="fixed inset-0 bg-black/75 z-50 flex items-center justify-center hidden opacity-0 transition-opacity duration-200">
+        <div class="bg-gray-900 border border-white/15 rounded-3xl p-6 w-11/12 max-w-xl shadow-2xl text-white">
+            <div class="flex justify-between items-center mb-5">
+                <h3 class="text-lg font-bold flex items-center gap-2">
+                    <i data-lucide="line-chart" class="w-5 h-5 text-emerald-400"></i> Analytics & Trends
+                </h3>
+                <button id="close-analytics" class="p-1 rounded-lg hover:bg-white/10 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- View Switcher Tabs -->
+            <div class="flex bg-black/40 p-1 rounded-xl mb-4 border border-white/10">
+                <button id="analytics-tab-daily" class="flex-1 py-1.5 text-xs font-semibold rounded-lg bg-emerald-500 text-white transition">
+                    Daily Trend (Last 7 Days)
+                </button>
+                <button id="analytics-tab-monthly" class="flex-1 py-1.5 text-xs font-medium rounded-lg text-gray-400 hover:text-white transition">
+                    Monthly Trend (Last 6 Months)
+                </button>
+            </div>
+
+            <!-- Chart Canvas Container -->
+            <div class="bg-black/40 border border-white/10 p-4 rounded-2xl">
+                <canvas id="analyticsChart" class="w-full h-64"></canvas>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4 mt-4 text-center">
+                <div class="bg-black/30 border border-white/10 p-3 rounded-xl">
+                    <span class="text-[11px] text-gray-400 block mb-0.5">Selected Period Total</span>
+                    <span id="chart-period-total" class="text-xl font-bold text-emerald-400">0m</span>
+                </div>
+                <div class="bg-black/30 border border-white/10 p-3 rounded-xl">
+                    <span class="text-[11px] text-gray-400 block mb-0.5">Completed Pomodoros</span>
+                    <span id="chart-period-count" class="text-xl font-bold text-emerald-400">0</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript Application Logic -->
+    <script>
+        // --- Application State ---
+        const state = {
+            mode: 'work',
+            cycleStep: 0,
+            timeConfig: {
+                work: 25,
+                short: 5,
+                long: 15
+            },
+            flowConfig: {
+                longBreakInterval: 4,
+                autoStartBreaks: true,
+                autoStartFocus: true
+            },
+            timeLeft: 25 * 60,
+            isRunning: false,
+            timerId: null,
+            activeTaskId: null,
+            tasks: [],
+            soundEnabled: true,
+            wallpaper: 'preset-gradient',
+            dailyFocusSeconds: 0,
+            analyticsHistory: {},
+            analyticsView: 'daily'
+        };
+
+        let cycleSequence = [];
+        let analyticsChartInstance = null;
+
+        const CIRCLE_RADIUS = 44;
+        const CIRCLE_CIRCUMFERENCE = 2 * Math.PI * CIRCLE_RADIUS;
+
+        function buildCycleSequence() {
+            const seq = [];
+            const count = state.flowConfig.longBreakInterval || 4;
+            for (let i = 1; i <= count; i++) {
+                seq.push({ mode: 'work', focusIndex: i, breakIndex: null });
+                if (i < count) {
+                    seq.push({ mode: 'short', focusIndex: null, breakIndex: i });
+                } else {
+                    seq.push({ mode: 'long', focusIndex: null, breakIndex: 1 });
+                }
+            }
+            cycleSequence = seq;
+        }
+
+        const appBody = document.getElementById('app-body');
+        const timerDisplay = document.getElementById('timer-display');
+        const progressRing = document.getElementById('progress-ring');
+        const startBtn = document.getElementById('start-btn');
+        const resetBtn = document.getElementById('reset-btn');
+        const skipBtn = document.getElementById('skip-btn');
+        const activeTaskDisplay = document.getElementById('active-task-display');
+        const cycleBadge = document.getElementById('cycle-badge');
+        const dailyFocusDisplay = document.getElementById('daily-focus-time');
+
+        const modeWork = document.getElementById('mode-work');
+        const modeShort = document.getElementById('mode-short');
+        const modeLong = document.getElementById('mode-long');
+
+        const taskForm = document.getElementById('task-form');
+        const taskInput = document.getElementById('task-input');
+        const taskEst = document.getElementById('task-est');
+        const taskList = document.getElementById('task-list');
+        const completedCount = document.getElementById('completed-count');
+
+        const settingsBtn = document.getElementById('settings-btn');
+        const settingsModal = document.getElementById('settings-modal');
+        const closeSettings = document.getElementById('close-settings');
+        const saveSettings = document.getElementById('save-settings');
+
+        const analyticsBtn = document.getElementById('analytics-btn');
+        const analyticsModal = document.getElementById('analytics-modal');
+        const closeAnalytics = document.getElementById('close-analytics');
+        const analyticsTabDaily = document.getElementById('analytics-tab-daily');
+        const analyticsTabMonthly = document.getElementById('analytics-tab-monthly');
+
+        const bgBtn = document.getElementById('bg-btn');
+        const cloudConnectBtn = document.getElementById('cloudConnectBtn');
+        const cloudConnectText = document.getElementById('cloudConnectText');
+        const cloudSyncStatus = document.getElementById('cloudSyncStatus');
+        const bgModal = document.getElementById('bg-modal');
+        const closeBg = document.getElementById('close-bg');
+        const customBgInput = document.getElementById('custom-bg-input');
+
+        function playNotificationSound() {
+            if (!state.soundEnabled) return;
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const now = ctx.currentTime;
+                
+                const notes = [523.25, 659.25, 783.99, 1046.50];
+                notes.forEach((freq, index) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now + index * 0.12);
+                    
+                    gain.gain.setValueAtTime(0.2, now + index * 0.12);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + index * 0.12 + 0.3);
+                    
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    
+                    osc.start(now + index * 0.12);
+                    osc.stop(now + index * 0.12 + 0.3);
+                });
+            } catch (e) {
+                console.log('Audio error:', e);
+            }
+        }
+
+        function sendDesktopNotification(title, body) {
+            if ("Notification" in window && Notification.permission === "granted") {
+                new Notification(title, { body });
+            }
+        }
+
+        function getTodayKey() {
+            const d = new Date();
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        async function init() {
+            lucide.createIcons();
+            
+            const savedConfig = localStorage.getItem('ff_timer_config');
+            if (savedConfig) state.timeConfig = JSON.parse(savedConfig);
+
+            const savedFlow = localStorage.getItem('ff_flow_config');
+            if (savedFlow) state.flowConfig = JSON.parse(savedFlow);
+
+            const savedTasks = localStorage.getItem('ff_tasks');
+            if (savedTasks) state.tasks = JSON.parse(savedTasks);
+
+            const savedSound = localStorage.getItem('ff_sound_enabled');
+            if (savedSound !== null) state.soundEnabled = savedSound === 'true';
+
+            const savedBg = localStorage.getItem('ff_wallpaper');
+            if (savedBg) {
+                selectBackground(savedBg, false);
+            } else {
+                selectBackground('preset-gradient', false);
+            }
+
+            const savedAnalytics = localStorage.getItem('ff_analytics_history');
+            if (savedAnalytics) {
+                state.analyticsHistory = JSON.parse(savedAnalytics);
+            }
+
+            const todayKey = getTodayKey();
+            if (state.analyticsHistory[todayKey]) {
+                state.dailyFocusSeconds = state.analyticsHistory[todayKey].seconds || 0;
+            }
+
+            buildCycleSequence();
+            setStep(0);
+            renderTasks();
+            updateDailyFocusDisplay();
+
+            setupEventListeners();
+            await initializeCloudSync();
+        }
+
+        function updateDailyFocusDisplay() {
+            const hrs = Math.floor(state.dailyFocusSeconds / 3600);
+            const mins = Math.floor((state.dailyFocusSeconds % 3600) / 60);
+            const secs = state.dailyFocusSeconds % 60;
+            const formatted = `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+            
+            dailyFocusDisplay.textContent = formatted;
+        }
+
+        function recordFocusSecond() {
+            const todayKey = getTodayKey();
+            if (!state.analyticsHistory[todayKey]) {
+                state.analyticsHistory[todayKey] = { seconds: 0, count: 0, shortBreakCount: 0, longBreakCount: 0 };
+            }
+            state.analyticsHistory[todayKey].shortBreakCount ||= 0;
+            state.analyticsHistory[todayKey].longBreakCount ||= 0;
+            state.analyticsHistory[todayKey].seconds++;
+            state.dailyFocusSeconds = state.analyticsHistory[todayKey].seconds;
+            updateDailyFocusDisplay();
+            saveAnalytics();
+        }
+
+        function recordCompletedPomodoro() {
+            const todayKey = getTodayKey();
+            if (!state.analyticsHistory[todayKey]) {
+                state.analyticsHistory[todayKey] = { seconds: 0, count: 0, shortBreakCount: 0, longBreakCount: 0 };
+            }
+            state.analyticsHistory[todayKey].shortBreakCount ||= 0;
+            state.analyticsHistory[todayKey].longBreakCount ||= 0;
+            state.analyticsHistory[todayKey].count++;
+            saveAnalytics();
+        }
+
+        function saveAnalytics() {
+            localStorage.setItem('ff_analytics_history', JSON.stringify(state.analyticsHistory));
+            // Analytics changes every second; debounce to avoid excessive sheet writes.
+            scheduleCloudSave(15000);
+        }
+
+        window.selectBackground = function(url, save = true) {
+            state.wallpaper = url;
+            if (save) {
+                localStorage.setItem('ff_wallpaper', url);
+                scheduleCloudSave(1500);
+            }
+
+            if (url === 'none') {
+                appBody.style.backgroundImage = 'none';
+                appBody.className = "bg-gray-950 text-gray-100 min-h-screen flex flex-col justify-between relative overflow-x-hidden bg-overlay";
+            } else if (url === 'preset-gradient') {
+                appBody.style.backgroundImage = 'none';
+                appBody.className = "bg-gradient-to-br from-emerald-950 via-gray-950 to-black text-gray-100 min-h-screen flex flex-col justify-between relative overflow-x-hidden bg-overlay";
+            } else {
+                appBody.style.backgroundImage = `url('${url}')`;
+            }
+            if (save) closeModal(bgModal);
+        };
+
+        customBgInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(event) {
+                    selectBackground(event.target.result, true);
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        function updateTimerDisplay() {
+            const minutes = Math.floor(state.timeLeft / 60);
+            const seconds = state.timeLeft % 60;
+            const formatted = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+            
+            timerDisplay.textContent = formatted;
+            document.title = `${formatted} - ${state.mode === 'work' ? 'Focus' : 'Break'} | Focus Flow`;
+
+            const totalSeconds = state.timeConfig[state.mode] * 60;
+            const progress = state.timeLeft / totalSeconds;
+            const offset = CIRCLE_CIRCUMFERENCE * (1 - progress);
+            progressRing.style.strokeDashoffset = offset;
+        }
+
+        function setStep(stepIndex) {
+            state.cycleStep = stepIndex % cycleSequence.length;
+            const currentSeq = cycleSequence[state.cycleStep];
+            state.mode = currentSeq.mode;
+            state.timeLeft = state.timeConfig[state.mode] * 60;
+            pauseTimer();
+
+            const modeColors = {
+                work: { ring: 'stroke-emerald-500', btn: 'bg-emerald-500 hover:bg-emerald-600 shadow-emerald-500/30', badge: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+                short: { ring: 'stroke-cyan-500', btn: 'bg-cyan-600 hover:bg-cyan-700 shadow-cyan-500/30', badge: 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' },
+                long: { ring: 'stroke-indigo-500', btn: 'bg-indigo-600 hover:bg-indigo-700 shadow-indigo-500/30', badge: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40' }
+            };
+
+            [modeWork, modeShort, modeLong].forEach(btn => {
+                btn.className = "flex-1 py-2.5 text-xs sm:text-sm font-medium rounded-xl transition-all duration-200 text-gray-300 hover:text-white";
+            });
+
+            progressRing.className.baseVal = `stroke-dasharray-276.46 ${modeColors[state.mode].ring}`;
+            startBtn.className = `px-10 py-4 rounded-2xl text-white font-bold text-lg shadow-lg transition-all duration-200 active:scale-95 flex items-center gap-2 ${modeColors[state.mode].btn}`;
+            cycleBadge.className = `px-4 py-1.5 rounded-full text-xs font-semibold border glass-card ${modeColors[state.mode].badge}`;
+
+            const totalWorkSessions = state.flowConfig.longBreakInterval || 4;
+            if (state.mode === 'work') {
+                modeWork.className = "flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-xl transition-all duration-200 bg-emerald-500 text-white shadow-lg shadow-emerald-500/30";
+                cycleBadge.textContent = `Cycle: Session ${currentSeq.focusIndex} of ${totalWorkSessions}`;
+            } else if (state.mode === 'short') {
+                modeShort.className = "flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-xl transition-all duration-200 bg-cyan-600 text-white shadow-lg shadow-cyan-500/30";
+                cycleBadge.textContent = `Break ${currentSeq.breakIndex} of ${totalWorkSessions - 1}`;
+            } else {
+                modeLong.className = "flex-1 py-2.5 text-xs sm:text-sm font-semibold rounded-xl transition-all duration-200 bg-indigo-600 text-white shadow-lg shadow-indigo-500/30";
+                cycleBadge.textContent = `Long Break`;
+            }
+
+            updateTimerDisplay();
+        }
+
+        function switchModeWithConfirmation(targetMode) {
+            if (state.mode === targetMode) return;
+
+            if (confirm("Are you sure you want to skip the current session and switch mode?")) {
+                const targetIndex = cycleSequence.findIndex(seq => seq.mode === targetMode);
+                if (targetIndex !== -1) {
+                    setStep(targetIndex);
+                }
+            }
+        }
+
+        function startTimer() {
+            if (state.isRunning) return;
+            state.isRunning = true;
+            
+            startBtn.innerHTML = `<i data-lucide="pause" class="w-6 h-6 fill-current"></i><span>PAUSE</span>`;
+            lucide.createIcons();
+
+            state.timerId = setInterval(() => {
+                if (state.timeLeft > 0) {
+                    state.timeLeft--;
+                    
+                    if (state.mode === 'work') {
+                        recordFocusSecond();
+                    }
+                    
+                    updateTimerDisplay();
+                } else {
+                    handleSessionComplete();
+                }
+            }, 1000);
+        }
+
+        function pauseTimer() {
+            state.isRunning = false;
+            clearInterval(state.timerId);
+            startBtn.innerHTML = `<i data-lucide="play" class="w-6 h-6 fill-current"></i><span>START</span>`;
+            lucide.createIcons();
+            saveAnalytics();
+        }
+
+        function resetTimer() {
+            pauseTimer();
+            state.timeLeft = state.timeConfig[state.mode] * 60;
+            updateTimerDisplay();
+        }
+
+        function handleSessionComplete() {
+            pauseTimer();
+            playNotificationSound();
+
+            const finishedMode = state.mode;
+
+            if (finishedMode === 'work') {
+                sendDesktopNotification("Focus Session Complete!", "Great job! Take a short break.");
+                recordCompletedPomodoro();
+
+                if (state.activeTaskId) {
+                    const task = state.tasks.find(t => t.id === state.activeTaskId);
+                    if (task) {
+                        task.completedPomo++;
+                        saveTasks();
+                        renderTasks();
+                    }
+                }
+            } else {
+                sendDesktopNotification("Break Ended!", "Ready to dive back in?");
+                const todayKey = getTodayKey();
+                if (!state.analyticsHistory[todayKey]) {
+                    state.analyticsHistory[todayKey] = { seconds: 0, count: 0, shortBreakCount: 0, longBreakCount: 0 };
+                }
+                state.analyticsHistory[todayKey].shortBreakCount ||= 0;
+                state.analyticsHistory[todayKey].longBreakCount ||= 0;
+                if (finishedMode === 'short') state.analyticsHistory[todayKey].shortBreakCount++;
+                if (finishedMode === 'long') state.analyticsHistory[todayKey].longBreakCount++;
+                saveAnalytics();
+            }
+
+            setStep(state.cycleStep + 1);
+
+            const nextMode = state.mode;
+            if (nextMode === 'work' && state.flowConfig.autoStartFocus) {
+                startTimer();
+            } else if ((nextMode === 'short' || nextMode === 'long') && state.flowConfig.autoStartBreaks) {
+                startTimer();
+            }
+        }
+
+        function renderTasks() {
+            taskList.innerHTML = '';
+            let completedCounter = 0;
+
+            state.tasks.forEach(task => {
+                if (task.completed) completedCounter++;
+
+                const li = document.createElement('li');
+                const isActive = task.id === state.activeTaskId;
+                
+                li.className = `flex items-center justify-between p-3 rounded-2xl border transition-all ${
+                    isActive 
+                        ? 'border-emerald-500 bg-emerald-500/15' 
+                        : 'border-white/5 bg-black/30 hover:bg-black/40'
+                }`;
+
+                li.innerHTML = `
+                    <div class="flex items-center gap-3 overflow-hidden cursor-pointer flex-grow select-none" onclick="toggleTaskSelect('${task.id}')">
+                        <button onclick="event.stopPropagation(); toggleTaskComplete('${task.id}')" class="text-gray-400 hover:text-emerald-400 transition">
+                            <i data-lucide="${task.completed ? 'check-circle-2' : 'circle'}" class="w-5 h-5 ${task.completed ? 'text-emerald-400 fill-emerald-950' : ''}"></i>
+                        </button>
+                        <span class="text-sm font-medium truncate text-white ${task.completed ? 'line-through text-gray-400' : ''}">
+                            ${escapeHtml(task.title)}
+                        </span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="text-xs font-semibold px-2 py-1 bg-black/40 rounded-lg text-gray-300 border border-white/5">
+                            🍅 ${task.completedPomo}/${task.estPomo}
+                        </span>
+                        <button onclick="event.stopPropagation(); deleteTask('${task.id}')" class="p-1 text-gray-400 hover:text-red-400 transition">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                `;
+                taskList.appendChild(li);
+            });
+
+            lucide.createIcons();
+            completedCount.textContent = `Done: ${completedCounter}`;
+
+            const activeTask = state.tasks.find(t => t.id === state.activeTaskId);
+            activeTaskDisplay.textContent = activeTask ? `🎯 ${activeTask.title}` : 'Select a task';
+        }
+
+        window.toggleTaskSelect = function(id) {
+            state.activeTaskId = state.activeTaskId === id ? null : id;
+            renderTasks();
+            scheduleCloudSave(1200);
+        };
+
+        window.toggleTaskComplete = function(id) {
+            const task = state.tasks.find(t => t.id === id);
+            if (task) {
+                task.completed = !task.completed;
+                saveTasks();
+                renderTasks();
+            }
+        };
+
+        window.deleteTask = function(id) {
+            state.tasks = state.tasks.filter(t => t.id !== id);
+            if (state.activeTaskId === id) state.activeTaskId = null;
+            saveTasks();
+            renderTasks();
+        };
+
+        function saveTasks() {
+            localStorage.setItem('ff_tasks', JSON.stringify(state.tasks));
+            scheduleCloudSave(1200);
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        }
+
+        function renderAnalyticsChart() {
+            const ctx = document.getElementById('analyticsChart').getContext('2d');
+            const isDaily = state.analyticsView === 'daily';
+
+            let labels = [];
+            let focusMinutesData = [];
+            let totalSecondsPeriod = 0;
+            let totalCountPeriod = 0;
+
+            if (isDaily) {
+                for (let i = 6; i >= 0; i--) {
+                    const d = new Date();
+                    d.setDate(d.getDate() - i);
+                    const yyyy = d.getFullYear();
+                    const mm = String(d.getMonth() + 1).padStart(2, '0');
+                    const dd = String(d.getDate()).padStart(2, '0');
+                    const key = `${yyyy}-${mm}-${dd}`;
+
+                    const label = d.toLocaleDateString('en-US', { weekday: 'short', month: 'numeric', day: 'numeric' });
+                    labels.push(label);
+
+                    const entry = state.analyticsHistory[key] || { seconds: 0, count: 0 };
+                    const mins = Math.round(entry.seconds / 60);
+                    focusMinutesData.push(mins);
+                    totalSecondsPeriod += entry.seconds;
+                    totalCountPeriod += entry.count;
+                }
+            } else {
+                const now = new Date();
+                for (let i = 5; i >= 0; i--) {
+                    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+                    const year = d.getFullYear();
+                    const month = d.getMonth();
+                    const label = d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+                    labels.push(label);
+
+                    let monthlySecs = 0;
+                    let monthlyCount = 0;
+
+                    Object.keys(state.analyticsHistory).forEach(key => {
+                        const [kYear, kMonth] = key.split('-').map(Number);
+                        if (kYear === year && (kMonth - 1) === month) {
+                            monthlySecs += state.analyticsHistory[key].seconds || 0;
+                            monthlyCount += state.analyticsHistory[key].count || 0;
+                        }
+                    });
+
+                    focusMinutesData.push(Math.round(monthlySecs / 60));
+                    totalSecondsPeriod += monthlySecs;
+                    totalCountPeriod += monthlyCount;
+                }
+            }
+
+            const periodHours = Math.floor(totalSecondsPeriod / 3600);
+            const periodMins = Math.floor((totalSecondsPeriod % 3600) / 60);
+            document.getElementById('chart-period-total').textContent = `${periodHours}h ${periodMins}m`;
+            document.getElementById('chart-period-count').textContent = totalCountPeriod;
+
+            if (analyticsChartInstance) {
+                analyticsChartInstance.destroy();
+            }
+
+            analyticsChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Focus Time (Minutes)',
+                        data: focusMinutesData,
+                        backgroundColor: 'rgba(16, 185, 129, 0.65)',
+                        borderColor: '#10B981',
+                        borderWidth: 2,
+                        borderRadius: 8,
+                        hoverBackgroundColor: 'rgba(16, 185, 129, 0.9)'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            callbacks: {
+                                label: (context) => ` ${context.parsed.y} mins`
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: '#9CA3AF', font: { size: 11 } }
+                        },
+                        y: {
+                            grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                            ticks: { color: '#9CA3AF', font: { size: 11 } },
+                            beginAtZero: true
+                        }
+                    }
+                }
+            });
+        }
+
+        function openModal(modal) {
+            modal.classList.remove('hidden');
+            setTimeout(() => modal.classList.remove('opacity-0'), 10);
+        }
+
+        function closeModal(modal) {
+            modal.classList.add('opacity-0');
+            setTimeout(() => modal.classList.add('hidden'), 200);
+        }
+
+        // --- Cross-device cloud sync (Google Apps Script + Google Sheets) ---
+        const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbwcaGZv8wZEvqNbxjTbu-sqxnqo-oL98R_wzWw8h14XHI0jobKjYNiTCy36pwevB_Dx/exec';
+        const CLOUD_KEY_STORAGE = 'ff_cloud_access_key';
+        let cloudAccessKey = localStorage.getItem(CLOUD_KEY_STORAGE) || '';
+        let cloudReady = false;
+        let applyingCloudState = false;
+        let cloudSaveTimer = null;
+        let lastCloudSaveAt = 0;
+        let lastLocalChangeAt = 0;
+        let lastCloudStateUpdatedAt = '';
+        let cloudPollTimer = null;
+        let cloudJsonpCounter = 0;
+
+        function setCloudStatus(message, connected = cloudReady) {
+            cloudSyncStatus.textContent = message;
+            cloudSyncStatus.className = `hidden sm:inline text-[11px] ${connected ? 'text-emerald-400' : 'text-gray-400'}`;
+            cloudConnectText.textContent = connected ? 'Sync' : 'Connect';
+        }
+
+        function collectCloudState() {
+            return {
+                schemaVersion: 1,
+                timeConfig: state.timeConfig,
+                flowConfig: state.flowConfig,
+                tasks: state.tasks,
+                activeTaskId: state.activeTaskId,
+                soundEnabled: state.soundEnabled,
+                wallpaper: (typeof state.wallpaper === 'string' && state.wallpaper.length < 1500) ? state.wallpaper : 'preset-gradient',
+                analyticsHistory: state.analyticsHistory,
+                updatedAt: new Date().toISOString()
+            };
+        }
+
+        function requestCloudJsonp(action, key) {
+            return new Promise((resolve, reject) => {
+                const callbackName = `ffCloudCallback${Date.now()}${++cloudJsonpCounter}`;
+                const script = document.createElement('script');
+                const timeout = setTimeout(() => {
+                    cleanup();
+                    reject(new Error('Cloud request timed out.'));
+                }, 15000);
+                function cleanup() {
+                    clearTimeout(timeout);
+                    delete window[callbackName];
+                    script.remove();
+                }
+                window[callbackName] = (result) => {
+                    cleanup();
+                    if (!result || result.ok !== true) {
+                        reject(new Error(result?.error || 'Cloud request failed.'));
+                    } else {
+                        resolve(result);
+                    }
+                };
+                const url = new URL(GAS_WEB_APP_URL);
+                url.searchParams.set('action', action);
+                url.searchParams.set('key', key);
+                url.searchParams.set('callback', callbackName);
+                url.searchParams.set('_', String(Date.now()));
+                script.onerror = () => {
+                    cleanup();
+                    reject(new Error('Could not reach Google Apps Script.'));
+                };
+                script.src = url.toString();
+                document.head.appendChild(script);
+            });
+        }
+
+        async function verifyCloudKey(key) {
+            const result = await requestCloudJsonp('ping', key);
+            return result.ok === true;
+        }
+
+        async function loadCloudState(key) {
+            const result = await requestCloudJsonp('load', key);
+            return result.state || null;
+        }
+
+        async function postCloudState(key, cloudState) {
+            const response = await fetch(GAS_WEB_APP_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ action: 'save', key, state: cloudState })
+            });
+            // no-cors returns an opaque response. This confirms dispatch, not server-side persistence.
+            return response;
+        }
+
+        function persistLocalSnapshot() {
+            localStorage.setItem('ff_timer_config', JSON.stringify(state.timeConfig));
+            localStorage.setItem('ff_flow_config', JSON.stringify(state.flowConfig));
+            localStorage.setItem('ff_tasks', JSON.stringify(state.tasks));
+            localStorage.setItem('ff_analytics_history', JSON.stringify(state.analyticsHistory));
+            localStorage.setItem('ff_wallpaper', state.wallpaper || 'preset-gradient');
+            localStorage.setItem('ff_sound_enabled', String(state.soundEnabled));
+        }
+
+        function applyCloudState(data) {
+            if (!data || typeof data !== 'object') return;
+            applyingCloudState = true;
+            try {
+                if (data.timeConfig) state.timeConfig = { ...state.timeConfig, ...data.timeConfig };
+                if (data.flowConfig) state.flowConfig = { ...state.flowConfig, ...data.flowConfig };
+                if (Array.isArray(data.tasks)) state.tasks = data.tasks;
+                if (data.activeTaskId === null || typeof data.activeTaskId === 'string') state.activeTaskId = data.activeTaskId;
+                if (typeof data.soundEnabled === 'boolean') state.soundEnabled = data.soundEnabled;
+                if (typeof data.wallpaper === 'string') {
+                    // Large data-URL wallpapers are intentionally not transferred through Sheets.
+                    state.wallpaper = data.wallpaper.length < 1500 ? data.wallpaper : 'preset-gradient';
+                    selectBackground(state.wallpaper, false);
+                }
+                if (data.analyticsHistory && typeof data.analyticsHistory === 'object') {
+                    state.analyticsHistory = data.analyticsHistory;
+                }
+                const today = state.analyticsHistory[getTodayKey()];
+                state.dailyFocusSeconds = today?.seconds || 0;
+                persistLocalSnapshot();
+                buildCycleSequence();
+                setStep(state.cycleStep);
+                renderTasks();
+                updateDailyFocusDisplay();
+            } finally {
+                applyingCloudState = false;
+            }
+        }
+
+        function scheduleCloudSave(delay = 2500) {
+            if (!cloudReady || applyingCloudState) return;
+            lastLocalChangeAt = Date.now();
+            // Throttle rather than debounce: the focus timer updates every second,
+            // so resetting a 15-second debounce on every tick would prevent saving.
+            if (cloudSaveTimer) return;
+            const throttleWait = lastCloudSaveAt
+                ? Math.max(0, 15000 - (Date.now() - lastCloudSaveAt))
+                : 0;
+            cloudSaveTimer = setTimeout(async () => {
+                cloudSaveTimer = null;
+                try {
+                    setCloudStatus('Syncing…');
+                    const snapshot = collectCloudState();
+                    await postCloudState(cloudAccessKey, snapshot);
+                    lastCloudSaveAt = Date.now();
+                    lastCloudStateUpdatedAt = snapshot.updatedAt;
+                    setCloudStatus('Sync sent');
+                } catch (error) {
+                    console.error('Cloud sync failed:', error);
+                    setCloudStatus('Sync failed', false);
+                }
+            }, Math.max(delay, throttleWait));
+        }
+
+        async function connectCloud(showPrompt = true) {
+            let key = cloudAccessKey;
+            if (showPrompt || !key) {
+                key = prompt('Enter your Focus Flow access key. Use the same key on every device:');
+                if (!key) return false;
+                key = key.trim();
+            }
+            if (!key) return false;
+
+            setCloudStatus('Connecting…', false);
+            try {
+                await verifyCloudKey(key);
+                cloudAccessKey = key;
+                localStorage.setItem(CLOUD_KEY_STORAGE, key);
+                const cloudState = await loadCloudState(key);
+
+                if (cloudState) {
+                    // The cloud copy is authoritative after the first device has initialized it.
+                    applyCloudState(cloudState);
+                    lastCloudStateUpdatedAt = cloudState.updatedAt || '';
+                    setCloudStatus('Cloud connected');
+                } else {
+                    // First connected device seeds the cloud from its existing local data.
+                    const initialSnapshot = collectCloudState();
+                    await postCloudState(key, initialSnapshot);
+                    lastCloudStateUpdatedAt = initialSnapshot.updatedAt;
+                    setCloudStatus('Initial data sent');
+                }
+                cloudReady = true;
+                setCloudStatus('Cloud connected');
+                cloudConnectText.textContent = 'Sync';
+                startCloudPolling();
+                return true;
+            } catch (error) {
+                console.error('Cloud connection failed:', error);
+                cloudReady = false;
+                setCloudStatus('Connection failed', false);
+                alert(`Could not connect to Focus Flow cloud storage.\n${error.message}\n\nCheck the access key and Apps Script deployment.`);
+                return false;
+            }
+        }
+
+        async function pollCloudState() {
+            if (!cloudReady || document.hidden || cloudSaveTimer) return;
+            // Avoid overwriting edits that have not yet reached the cloud.
+            if (Date.now() - lastLocalChangeAt < 6000) return;
+            try {
+                const latest = await loadCloudState(cloudAccessKey);
+                if (!latest || !latest.updatedAt) return;
+                const latestTime = Date.parse(latest.updatedAt) || 0;
+                const knownTime = Date.parse(lastCloudStateUpdatedAt) || 0;
+                if (latestTime > knownTime) {
+                    applyCloudState(latest);
+                    lastCloudStateUpdatedAt = latest.updatedAt;
+                    setCloudStatus('Updated from cloud');
+                }
+            } catch (error) {
+                console.warn('Cloud refresh failed:', error);
+                setCloudStatus('Refresh failed', false);
+            }
+        }
+
+        function startCloudPolling() {
+            if (cloudPollTimer) clearInterval(cloudPollTimer);
+            cloudPollTimer = setInterval(pollCloudState, 20000);
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) pollCloudState();
+            });
+        }
+
+        async function initializeCloudSync() {
+            if (cloudAccessKey) {
+                const connected = await connectCloud(false);
+                if (connected) return;
+            }
+            setCloudStatus('Local only', false);
+            // First-run prompt: users can skip and connect later from the cloud button.
+            if (!cloudAccessKey && confirm('Connect Focus Flow to Google Sheets now? Choose Cancel to use this device locally for now.')) {
+                await connectCloud(true);
+            }
+        }
+
+        function setupEventListeners() {
+            cloudConnectBtn.addEventListener('click', async () => {
+                if (cloudReady) {
+                    scheduleCloudSave(0);
+                    setCloudStatus('Sync requested');
+                } else {
+                    await connectCloud(true);
+                }
+            });
+
+            startBtn.addEventListener('click', () => {
+                if (state.isRunning) pauseTimer();
+                else startTimer();
+            });
+
+            resetBtn.addEventListener('click', resetTimer);
+            skipBtn.addEventListener('click', () => {
+                if (confirm("Are you sure you want to skip the current session and switch mode?")) {
+                    setStep(state.cycleStep + 1);
+                }
+            });
+
+            modeWork.addEventListener('click', () => switchModeWithConfirmation('work'));
+            modeShort.addEventListener('click', () => switchModeWithConfirmation('short'));
+            modeLong.addEventListener('click', () => switchModeWithConfirmation('long'));
+
+            taskForm.addEventListener('submit', (e) => {
+                e.preventDefault();
+                const title = taskInput.value.trim();
+                const estPomo = parseInt(taskEst.value) || 1;
+                
+                if (title) {
+                    const newTask = {
+                        id: Date.now().toString(),
+                        title,
+                        estPomo,
+                        completedPomo: 0,
+                        completed: false
+                    };
+                    state.tasks.push(newTask);
+                    if (!state.activeTaskId) state.activeTaskId = newTask.id;
+                    saveTasks();
+                    renderTasks();
+                    taskInput.value = '';
+                }
+            });
+
+            bgBtn.addEventListener('click', () => openModal(bgModal));
+            closeBg.addEventListener('click', () => closeModal(bgModal));
+
+            analyticsBtn.addEventListener('click', () => {
+                openModal(analyticsModal);
+                renderAnalyticsChart();
+            });
+            closeAnalytics.addEventListener('click', () => closeModal(analyticsModal));
+
+            analyticsTabDaily.addEventListener('click', () => {
+                state.analyticsView = 'daily';
+                analyticsTabDaily.className = "flex-1 py-1.5 text-xs font-semibold rounded-lg bg-emerald-500 text-white transition";
+                analyticsTabMonthly.className = "flex-1 py-1.5 text-xs font-medium rounded-lg text-gray-400 hover:text-white transition";
+                renderAnalyticsChart();
+            });
+
+            analyticsTabMonthly.addEventListener('click', () => {
+                state.analyticsView = 'monthly';
+                analyticsTabMonthly.className = "flex-1 py-1.5 text-xs font-semibold rounded-lg bg-emerald-500 text-white transition";
+                analyticsTabDaily.className = "flex-1 py-1.5 text-xs font-medium rounded-lg text-gray-400 hover:text-white transition";
+                renderAnalyticsChart();
+            });
+
+            settingsBtn.addEventListener('click', () => {
+                document.getElementById('input-work').value = state.timeConfig.work;
+                document.getElementById('input-short').value = state.timeConfig.short;
+                document.getElementById('input-long').value = state.timeConfig.long;
+                document.getElementById('input-long-interval').value = state.flowConfig.longBreakInterval || 4;
+                document.getElementById('toggle-autostart-break').checked = state.flowConfig.autoStartBreaks;
+                document.getElementById('toggle-autostart-focus').checked = state.flowConfig.autoStartFocus;
+                document.getElementById('toggle-sound').checked = state.soundEnabled;
+                openModal(settingsModal);
+            });
+
+            closeSettings.addEventListener('click', () => closeModal(settingsModal));
+
+            saveSettings.addEventListener('click', () => {
+                state.timeConfig.work = parseInt(document.getElementById('input-work').value) || 25;
+                state.timeConfig.short = parseInt(document.getElementById('input-short').value) || 5;
+                state.timeConfig.long = parseInt(document.getElementById('input-long').value) || 15;
+
+                state.flowConfig.longBreakInterval = parseInt(document.getElementById('input-long-interval').value) || 4;
+                state.flowConfig.autoStartBreaks = document.getElementById('toggle-autostart-break').checked;
+                state.flowConfig.autoStartFocus = document.getElementById('toggle-autostart-focus').checked;
+
+                state.soundEnabled = document.getElementById('toggle-sound').checked;
+
+                localStorage.setItem('ff_timer_config', JSON.stringify(state.timeConfig));
+                localStorage.setItem('ff_flow_config', JSON.stringify(state.flowConfig));
+                localStorage.setItem('ff_sound_enabled', String(state.soundEnabled));
+                scheduleCloudSave(500);
+
+                buildCycleSequence();
+                setStep(state.cycleStep);
+                closeModal(settingsModal);
+            });
+
+            document.getElementById('req-notify-btn').addEventListener('click', () => {
+                if ("Notification" in window) {
+                    Notification.requestPermission().then(permission => {
+                        if (permission === "granted") {
+                            alert("Desktop notifications enabled!");
+                        } else {
+                            alert("Notifications disabled or blocked.");
+                        }
+                    });
+                }
+            });
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
